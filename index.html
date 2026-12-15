@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>그림자의 집 - 3인칭 2.5D 방탈출</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #09090b;
+            color: #e4e4e7;
+            user-select: none;
+            overflow: hidden;
+            touch-action: none;
+        }
+        canvas {
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
+            border: 2px solid #27272a;
+            border-radius: 0.75rem;
+            background-color: #18181b;
+            max-width: 100%;
+            max-height: 100%;
+        }
+        .game-btn {
+            background: linear-gradient(145deg, #27272a, #18181b);
+            border: 1px solid #3f3f46;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.4);
+            transition: all 0.1s;
+        }
+        .game-btn:active {
+            transform: scale(0.95);
+            background: #3f3f46;
+        }
+        @keyframes pulse-red {
+            0%, 100% { box-shadow: 0 0 15px rgba(220, 38, 38, 0.25); }
+            50% { box-shadow: 0 0 32px rgba(220, 38, 38, 0.8); }
+        }
+        .danger-border {
+            animation: pulse-red 1.4s infinite;
+            border-color: #dc2626 !important;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-between p-2 sm:p-4">
+
+    <!-- 상단 상태바 -->
+    <div class="w-full max-w-5xl flex flex-wrap items-center justify-between bg-zinc-900/90 border border-zinc-800 px-4 py-2 rounded-xl shadow-lg z-10">
+        <div class="flex items-center space-x-3">
+            <span id="floor-badge" class="px-3 py-1 bg-amber-600 text-white font-bold rounded-lg text-sm sm:text-base shadow">1층 (1F): 중앙 홀 & 부엌</span>
+            <span id="status-hint" class="text-xs sm:text-sm text-zinc-400">방향키로 움직이며 사물을 조사하세요.</span>
+        </div>
+        <div class="flex items-center space-x-3 mt-1 sm:mt-0">
+            <div id="flashlight-indicator" class="hidden flex items-center space-x-1 text-xs sm:text-sm px-2.5 py-1 rounded-lg bg-zinc-800 border border-zinc-700 text-yellow-400">
+                <span>🔦 손전등:</span>
+                <span id="flashlight-state" class="font-bold">꺼짐 (F키)</span>
+            </div>
+            <button id="sound-toggle" class="text-xs bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1.5 rounded-lg border border-zinc-700">🔊 효과음 켜짐</button>
+        </div>
+    </div>
+
+    <!-- 메인 게임 캔버스 영역 -->
+    <div id="canvas-wrapper" class="relative flex-1 w-full max-w-5xl flex items-center justify-center my-2 overflow-hidden">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- 대화창 / 상호작용 메시지 박스 -->
+        <div id="dialog-box" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 w-11/12 max-w-xl bg-zinc-900/95 border-2 border-amber-500/70 rounded-xl p-4 shadow-2xl z-20 transition-all">
+            <p id="dialog-text" class="text-sm sm:text-base text-zinc-100 leading-relaxed font-medium"></p>
+            <div class="mt-2 text-right">
+                <span class="text-xs text-amber-400 animate-pulse">[Space] 또는 [Enter] / 클릭하여 닫기</span>
+            </div>
+        </div>
+
+        <!-- 시작 / 게임오버 / 클리어 오버레이 -->
+        <div id="overlay-screen" class="absolute inset-0 bg-zinc-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center rounded-xl z-30">
+            <h1 id="overlay-title" class="text-3xl sm:text-5xl font-black text-amber-500 mb-3 tracking-wider">그림자의 집</h1>
+            <p id="overlay-desc" class="text-sm sm:text-base text-zinc-300 max-w-lg mb-6 leading-relaxed">
+                3인칭 시점으로 1층부터 3층, 그리고 지하실까지 저택을 탐색하세요.<br>
+                집안 곳곳의 가구와 문을 조사해 <b>열쇠와 도구</b>를 얻어야 탈출할 수 있습니다.<br>
+                <span class="text-red-400 font-bold">※ 지하실은 칠흑같이 어둡고 '그림자 추격자'가 배회합니다.</span>
+            </p>
+            <div class="bg-zinc-900 border border-zinc-800 rounded-lg p-3.5 mb-6 text-xs sm:text-sm text-zinc-400 text-left space-y-1.5">
+                <div>🕹️ <b>이동 (좌우 및 앞뒤 깊이):</b> 방향키 (↑ ↓ ← →) 또는 WASD</div>
+                <div>🔍 <b>조사 / 문 열기 / 계단 이용:</b> Spacebar 또는 E</div>
+                <div>🔦 <b>손전등 켜기/끄기:</b> F (손전등 획득 후)</div>
+            </div>
+            <button id="start-btn" class="px-8 py-3 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-lg shadow-lg shadow-amber-900/40 transition transform hover:scale-105">
+                저택 탐색 시작
+            </button>
+        </div>
+    </div>
+
+    <!-- 하단 인벤토리 및 터치/마우스 컨트롤 패드 -->
+    <div class="w-full max-w-5xl flex flex-col sm:flex-row items-center justify-between gap-2 bg-zinc-900/90 border border-zinc-800 p-2.5 rounded-xl z-10">
+        <div class="flex items-center space-x-2 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
+            <span class="text-xs font-bold text-zinc-400 whitespace-nowrap mr-1">🎒 소지품:</span>
+            <div id="inventory-list" class="flex items-center space-x-2">
+                <span class="text-xs text-zinc-600 italic">비어 있음</span>
+            </div>
+        </div>
+
+        <div class="flex items-center space-x-2">
+            <div class="grid grid-cols-3 gap-1 sm:hidden">
+                <div></div>
+                <button class="game-btn w-10 h-10 rounded-lg flex items-center justify-center font-bold" data-key="ArrowUp">▲</button>
+                <div></div>
+                <button class="game-btn w-10 h-10 rounded-lg flex items-center justify-center font-bold" data-key="ArrowLeft">◀</button>
+                <button class="game-btn w-10 h-10 rounded-lg flex items-center justify-center font-bold" data-key="ArrowDown">▼</button>
+                <button class="game-btn w-10 h-10 rounded-lg flex items-center justify-center font-bold" data-key="ArrowRight">▶</button>
+            </div>
+            <button id="btn-interact" class="game-btn px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold text-amber-400">🔍 조사 (Space)</button>
+            <button id="btn-flashlight" class="game-btn px-3 py-2.5 rounded-lg text-xs sm:text-sm font-bold text-yellow-300 hidden">🔦 손전등 (F)</button>
+        </div>
+    </div>
+
+<script>
+/**
+ * ============================================================================
+ * 1. 사운드 매니저 (Web Audio API 기반)
+ * ============================================================================
+ */
+class SoundManager {
+    constructor() {
+        this.ctx = null;
+        this.enabled = true;
+    }
+    init() {
+        if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+    }
+    playTone(freq, type, duration, vol = 0.14) {
+        if (!this.enabled || !this.ctx) return;
+        try {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+            gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start();
+            osc.stop(this.ctx.currentTime + duration);
+        } catch (e) {}
+    }
+    playStep() { this.playTone(110 + Math.random() * 25, 'triangle', 0.06, 0.05); }
+    playInteract() { this.playTone(500, 'sine', 0.12, 0.12); }
+    playItem() {
+        this.playTone(587.33, 'sine', 0.12, 0.15);
+        setTimeout(() => this.playTone(880, 'sine', 0.25, 0.15), 100);
+    }
+    playLocked() {
+        this.playTone(150, 'sawtooth', 0.1, 0.14);
+        setTimeout(() => this.playTone(125, 'sawtooth', 0.15, 0.14), 110);
+    }
+    playUnlock() {
+        this.playTone(400, 'triangle', 0.1, 0.15);
+        setTimeout(() => this.playTone(620, 'triangle', 0.22, 0.15), 90);
+    }
+    playStair() {
+        this.playTone(280, 'sine', 0.1, 0.1);
+        setTimeout(() => this.playTone(360, 'sine', 0.1, 0.1), 80);
+        setTimeout(() => this.playTone(450, 'sine', 0.15, 0.1), 160);
+    }
+    playFlashlight() { this.playTone(920, 'square', 0.04, 0.08); }
+    playDanger() { this.playTone(70, 'sawtooth', 0.4, 0.22); }
+    playWin() {
+        [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.playTone(f, 'sine', 0.3, 0.18), i * 130));
+    }
+}
+const sound = new SoundManager();
+
+/**
+ * ============================================================================
+ * 2. 2.5D 횡스크롤 저택 월드 데이터 (제3자 옆모습 시점)
+ * ============================================================================
+ * 논리 해상도: 900 x 520
+ * 바닥(Floor) 영역: Y = 330 ~ 495 (위아래 방향키로 방의 안쪽/바깥쪽 깊이 이동 가능)
+ * 뒷벽(Wall) 영역: Y = 70 ~ 330 (창문, 문, 계단, 액자 등이 입체적으로 배치됨)
+ */
+const CANVAS_W = 900;
+const CANVAS_H = 520;
+const FLOOR_TOP = 335;
+const FLOOR_BOTTOM = 495;
+
+const ITEMS = {
+    'study_key': { name: '2층 서재 열쇠', icon: '🗝️', desc: '2층 서재 방문을 열 수 있는 황동 열쇠.' },
+    'flashlight': { name: '강력 손전등', icon: '🔦', desc: '어두운 지하실을 비추는 손전등 (F키).' },
+    'crowbar': { name: '쇠지렛대(빠루)', icon: '🛠️', desc: '못 박힌 판자나 굳게 닫힌 창문을 뜯어낸다.' },
+    'master_key': { name: '현관 마스터키', icon: '🔑', desc: '1층 대저택 현관문을 여는 최종 열쇠!' }
+};
+
+function createWorldData() {
+    return {
+        // ==================== [1층: 중앙 홀 & 부엌] ====================
+        '1F': {
+            name: '1층 (1F): 중앙 홀 & 부엌',
+            roomWidth: 1500,
+            wallColor: '#3f352c',
+            wainscotColor: '#292018',
+            floorColor1: '#5c4028',
+            floorColor2: '#4e3520',
+            dark: false,
+            // 벽 장식 (창문, 액자 등)
+            decor: [
+                { type: 'window', x: 380, y: 120, w: 90, h: 120 },
+                { type: 'painting', x: 640, y: 135, w: 70, h: 85 },
+                { type: 'window', x: 1120, y: 120, w: 90, h: 120 }
+            ],
+            // 방을 가로막는 잠긴 문 (X좌표 기준 통행 차단)
+            barriers: [],
+            objects: [
+                {
+                    id: '1f_exit', x: 110, y: 342, w: 76, h: 145, depth: 25,
+                    kind: 'door_exit', label: '대저택 정문 (탈출구)', solid: false,
+                    msg: '육중한 철제 현관문이다. 자물쇠가 잠겨 있어 [현관 마스터키]가 필요하다!'
+                },
+                {
+                    id: '1f_basement_door', x: 250, y: 342, w: 68, h: 135, depth: 25,
+                    kind: 'basement_gate', label: '지하실 내려가는 철문', solid: false,
+                    unlocked: false,
+                    msg: '지하실로 이어지는 무거운 철문이다.'
+                },
+                {
+                    id: '1f_sofa', x: 500, y: 385, w: 130, h: 65, depth: 36,
+                    kind: 'sofa', label: '낡은 가죽 소파', solid: true,
+                    msg: '먼지가 쌓인 고풍스러운 소파다. 특이한 점은 없다.'
+                },
+                {
+                    id: '1f_stairs_up', x: 820, y: 340, w: 110, h: 150, depth: 30,
+                    kind: 'stairs_up', label: '2층으로 올라가는 계단', solid: false,
+                    targetFloor: '2F', targetX: 220, targetY: 385
+                },
+                {
+                    id: '1f_kitchen_table', x: 1180, y: 395, w: 135, h: 60, depth: 38,
+                    kind: 'table_item', label: '부엌 식탁 (반짝임)', solid: true,
+                    itemId: 'study_key',
+                    msg: '식탁 위 냅킨 아래에서 [2층 서재 열쇠]를 발견했다!'
+                },
+                {
+                    id: '1f_fridge', x: 1370, y: 345, w: 65, h: 120, depth: 34,
+                    kind: 'cabinet', label: '낡은 찬장', solid: true,
+                    msg: '찬장 안에는 빈 유리병들만 굴러다니고 있다.'
+                }
+            ]
+        },
+
+        // ==================== [2층: 복도 & 잠긴 서재] ====================
+        '2F': {
+            name: '2층 (2F): 침실 복도 & 서재',
+            roomWidth: 1550,
+            wallColor: '#333b48',
+            wainscotColor: '#1e242d',
+            floorColor1: '#4a3728',
+            floorColor2: '#3f2e21',
+            dark: false,
+            decor: [
+                { type: 'window', x: 360, y: 120, w: 85, h: 120 },
+                { type: 'painting', x: 560, y: 130, w: 65, h: 80 },
+                { type: 'window', x: 1280, y: 120, w: 85, h: 120 }
+            ],
+            // X = 960 위치에 서재 벽과 잠긴 문이 가로막고 있음
+            barriers: [
+                {
+                    id: '2f_study_wall', x: 960, unlocked: false,
+                    requiredItem: 'study_key',
+                    label: '잠긴 서재 문 (열쇠 필요)',
+                    msg: '서재 방문이 굳게 잠겨 있다. [2층 서재 열쇠]가 필요하다!'
+                }
+            ],
+            objects: [
+                {
+                    id: '2f_stairs_down', x: 200, y: 340, w: 110, h: 150, depth: 30,
+                    kind: 'stairs_down', label: '1층으로 내려가는 계단', solid: false,
+                    targetFloor: '1F', targetX: 840, targetY: 385
+                },
+                {
+                    id: '2f_bed', x: 450, y: 390, w: 140, h: 65, depth: 42,
+                    kind: 'bed', label: '주인장의 침대', solid: true,
+                    msg: '깔끔하게 정돈된 침대다. 시트 아래에는 아무것도 없다.'
+                },
+                {
+                    id: '2f_stairs_up', x: 740, y: 340, w: 110, h: 150, depth: 30,
+                    kind: 'stairs_up', label: '3층 다락방 계단', solid: false,
+                    targetFloor: '3F', targetX: 200, targetY: 385
+                },
+                // 서재 내부 (X > 960)
+                {
+                    id: '2f_bookshelf', x: 1080, y: 345, w: 95, h: 125, depth: 32,
+                    kind: 'bookshelf', label: '서재 책장', solid: true,
+                    msg: '책장에 꽂힌 메모: "지하실 공구함에 쇠지렛대를 두었다. 3층 발코니 창문 판자를 뜯을 때 써야겠다."'
+                },
+                {
+                    id: '2f_desk', x: 1270, y: 395, w: 125, h: 62, depth: 36,
+                    kind: 'desk_item', label: '서재 책상 서랍 (반짝임)', solid: true,
+                    itemId: 'flashlight',
+                    msg: '책상 서랍에서 배터리가 가득한 [강력 손전등]을 얻었다! (F키로 점등하여 어두운 지하실을 탐색할 수 있다)'
+                }
+            ]
+        },
+
+        // ==================== [3층: 다락방 & 발코니] ====================
+        '3F': {
+            name: '3층 (3F): 다락방 & 발코니',
+            roomWidth: 1450,
+            wallColor: '#3d3138',
+            wainscotColor: '#261d22',
+            floorColor1: '#523b2c',
+            floorColor2: '#463225',
+            dark: false,
+            decor: [
+                { type: 'window', x: 430, y: 125, w: 80, h: 110 },
+                { type: 'window', x: 1220, y: 115, w: 110, h: 135 }
+            ],
+            // X = 920 위치에 나무판자로 막힌 발코니 문
+            barriers: [
+                {
+                    id: '3f_boarded_door', x: 920, unlocked: false,
+                    requiredItem: 'crowbar',
+                    label: '판자로 막힌 발코니 문 (쇠지렛대 필요)',
+                    msg: '두꺼운 나무판자가 못으로 단단히 박혀 있다. 뜯어낼 수 있는 [쇠지렛대]가 필요하다!'
+                }
+            ],
+            objects: [
+                {
+                    id: '3f_stairs_down', x: 180, y: 340, w: 110, h: 150, depth: 30,
+                    kind: 'stairs_down', label: '2층으로 내려가는 계단', solid: false,
+                    targetFloor: '2F', targetX: 760, targetY: 385
+                },
+                {
+                    id: '3f_telescope', x: 440, y: 385, w: 65, h: 75, depth: 28,
+                    kind: 'telescope', label: '천체 망원경', solid: true,
+                    msg: '창밖 밤하늘을 향한 망원경이다. 유독 밝은 별 7개가 보인다.'
+                },
+                {
+                    id: '3f_boxes', x: 660, y: 410, w: 100, h: 60, depth: 35,
+                    kind: 'crate', label: '낡은 나무 상자들', solid: true,
+                    msg: '오래된 골동품과 그림 액자들이 쌓여 있다.'
+                },
+                // 발코니 구역 (X > 920)
+                {
+                    id: '3f_master_box', x: 1080, y: 395, w: 85, h: 55, depth: 32,
+                    kind: 'toolbox_item', label: '발코니 비상 보관함 (반짝임)', solid: true,
+                    itemId: 'master_key',
+                    msg: '비상 보관함 안에서 반짝이는 [현관 마스터키]를 획득했다!! 이제 1층 정문으로 가서 탈출하자!'
+                },
+                {
+                    id: '3f_balcony_window', x: 1240, y: 342, w: 90, h: 130, depth: 25,
+                    kind: 'window_view', label: '발코니 큰 창문', solid: false,
+                    msg: '창문 밖으로 달빛이 비친다. 3층 높이라 뛰어내릴 순 없지만, 방금 얻은 열쇠로 1층 현관문을 열 수 있다!'
+                }
+            ]
+        },
+
+        // ==================== [지하실 B1: 칠흑의 보일러실] ====================
+        'B1': {
+            name: '지하실 (B1): 어두운 보일러실',
+            roomWidth: 1650,
+            wallColor: '#1a1f26',
+            wainscotColor: '#101419',
+            floorColor1: '#26292e',
+            floorColor2: '#1f2226',
+            dark: true,
+            decor: [
+                { type: 'pipe', x: 350, y: 100, w: 900, h: 25 }
+            ],
+            barriers: [],
+            objects: [
+                {
+                    id: 'b1_stairs_up', x: 150, y: 340, w: 110, h: 150, depth: 30,
+                    kind: 'stairs_up', label: '1층으로 올라가는 계단', solid: false,
+                    targetFloor: '1F', targetX: 260, targetY: 385
+                },
+                {
+                    id: 'b1_boiler', x: 520, y: 365, w: 130, h: 110, depth: 40,
+                    kind: 'boiler', label: '거대한 고장난 보일러', solid: true,
+                    msg: '차갑게 식은 대형 보일러다. 뒤편 어둠 속에서 발소리가 들리는 것 같다...'
+                },
+                {
+                    id: 'b1_note', x: 880, y: 425, w: 60, h: 40, depth: 25,
+                    kind: 'crate', label: '바닥에 떨어진 메모', solid: true,
+                    msg: '"어둠 속 그림자는 눈이 붉게 빛난다. 위아래(깊이)로 피하면서 저택 안쪽 공구함만 챙겨 도망쳐라!"'
+                },
+                {
+                    id: 'b1_toolbox', x: 1450, y: 395, w: 90, h: 55, depth: 34,
+                    kind: 'toolbox_item', label: '철제 공구함 (반짝임)', solid: true,
+                    itemId: 'crowbar',
+                    msg: '공구함 속에서 묵직한 [쇠지렛대]를 찾아냈다! 어서 그림자를 피해 1층 계단으로 도망치자!'
+                }
+            ],
+            // 지하실 그림자 추격자 (사람 형태의 괴물)
+            enemy: {
+                active: true,
+                x: 1150,
+                y: 410,
+                speed: 115,
+                patrolDir: -1,
+                walkPhase: 0
+            }
+        }
+    };
+}
+
+/**
+ * ============================================================================
+ * 3. 게임 상태 및 카메라 시스템
+ * ============================================================================
+ */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = CANVAS_W;
+canvas.height = CANVAS_H;
+
+let world = createWorldData();
+let currentFloor = '1F';
+let gameState = 'START'; // START, PLAYING, DIALOG, GAMEOVER, WIN
+let cameraX = 0;
+
+// 주인공 상태 (실제 사람 비율 & 2.5D 좌표)
+const player = {
+    x: 340,
+    y: 410, // 발 위치 Y (FLOOR_TOP ~ FLOOR_BOTTOM)
+    speedX: 210,
+    speedY: 135,
+    facing: 1, // 1: 오른쪽, -1: 왼쪽
+    isMoving: false,
+    walkPhase: 0,
+    inventory: [],
+    flashlightOn: false,
+    stepTimer: 0
+};
+
+const keys = {};
+
+// UI 요소
+const floorBadge = document.getElementById('floor-badge');
+const statusHint = document.getElementById('status-hint');
+const dialogBox = document.getElementById('dialog-box');
+const dialogText = document.getElementById('dialog-text');
+const overlayScreen = document.getElementById('overlay-screen');
+const overlayTitle = document.getElementById('overlay-title');
+const overlayDesc = document.getElementById('overlay-desc');
+const startBtn = document.getElementById('start-btn');
+const inventoryList = document.getElementById('inventory-list');
+const flashlightIndicator = document.getElementById('flashlight-indicator');
+const flashlightState = document.getElementById('flashlight-state');
+const btnFlashlight = document.getElementById('btn-flashlight');
+const canvasWrapper = document.getElementById('canvas-wrapper');
+
+function showDialog(text) {
+    dialogText.textContent = text;
+    dialogBox.classList.remove('hidden');
+    gameState = 'DIALOG';
+}
+
+function closeDialog() {
+    dialogBox.classList.add('hidden');
+    if (gameState === 'DIALOG') gameState = 'PLAYING';
+}
+
+function updateInventoryUI() {
+    inventoryList.innerHTML = '';
+    if (player.inventory.length === 0) {
+        inventoryList.innerHTML = '<span class="text-xs text-zinc-600 italic">비어 있음</span>';
+        return;
+    }
+    player.inventory.forEach(itemId => {
+        const item = ITEMS[itemId];
+        const badge = document.createElement('div');
+        badge.className = 'flex items-center space-x-1 bg-zinc-800 border border-amber-500/40 px-2.5 py-1 rounded-lg text-xs font-bold text-amber-300 shadow whitespace-nowrap';
+        badge.innerHTML = `<span>${item.icon}</span><span>${item.name}</span>`;
+        inventoryList.appendChild(badge);
+    });
+
+    if (player.inventory.includes('flashlight')) {
+        flashlightIndicator.classList.remove('hidden');
+        btnFlashlight.classList.remove('hidden');
+    }
+}
+
+function toggleFlashlight() {
+    if (!player.inventory.includes('flashlight')) return;
+    player.flashlightOn = !player.flashlightOn;
+    sound.playFlashlight();
+    flashlightState.textContent = player.flashlightOn ? '켜짐 (F키)' : '꺼짐 (F키)';
+    flashlightState.className = player.flashlightOn ? 'font-bold text-yellow-300' : 'font-bold text-zinc-400';
+}
+
+function changeFloor(targetFloor, targetX, targetY) {
+    currentFloor = targetFloor;
+    player.x = targetX;
+    player.y = targetY;
+    sound.playStair();
+
+    const floorData = world[currentFloor];
+    floorBadge.textContent = floorData.name;
+    cameraX = Math.max(0, Math.min(floorData.roomWidth - CANVAS_W, player.x - CANVAS_W / 2));
+
+    if (currentFloor === 'B1') {
+        floorBadge.className = 'px-3 py-1 bg-red-700 text-white font-bold rounded-lg text-sm sm:text-base shadow';
+        canvasWrapper.classList.add('danger-border');
+        statusHint.textContent = player.inventory.includes('flashlight')
+            ? '⚠️ 어둠 속에 그림자가 배회합니다! 손전등(F)을 켜고 조심하세요!'
+            : '⚠️ 너무 어둡습니다! 2층 서재에서 손전등을 먼저 찾으세요!';
+    } else {
+        floorBadge.className = 'px-3 py-1 bg-amber-600 text-white font-bold rounded-lg text-sm sm:text-base shadow';
+        canvasWrapper.classList.remove('danger-border');
+        statusHint.textContent = '주변 사물이나 문 앞에서 Space키를 눌러 조사하세요.';
+    }
+}
+
+function resetGame() {
+    world = createWorldData();
+    currentFloor = '1F';
+    player.x = 340;
+    player.y = 410;
+    player.facing = 1;
+    player.inventory = [];
+    player.flashlightOn = false;
+    cameraX = 0;
+
+    flashlightIndicator.classList.add('hidden');
+    btnFlashlight.classList.add('hidden');
+    canvasWrapper.classList.remove('danger-border');
+    floorBadge.textContent = world['1F'].name;
+    floorBadge.className = 'px-3 py-1 bg-amber-600 text-white font-bold rounded-lg text-sm sm:text-base shadow';
+    statusHint.textContent = '주변 사물이나 문 앞에서 Space키를 눌러 조사하세요.';
+
+    updateInventoryUI();
+    overlayScreen.classList.add('hidden');
+    gameState = 'PLAYING';
+}
+
+function triggerEnd(isWin) {
+    gameState = isWin ? 'WIN' : 'GAMEOVER';
+    canvasWrapper.classList.remove('danger-border');
+    overlayScreen.classList.remove('hidden');
+
+    if (isWin) {
+        sound.playWin();
+        overlayTitle.textContent = '🎉 저택 탈출 성공!';
+        overlayTitle.className = 'text-3xl sm:text-5xl font-black text-emerald-400 mb-3';
+        overlayDesc.innerHTML = '현관 마스터키로 굳게 닫힌 정문을 열고 무사히 밖으로 빠져나왔습니다!<br>어둠 속 추격자의 손아귀에서도 완벽히 벗어났습니다.';
+        startBtn.textContent = '다시 플레이하기';
+    } else {
+        sound.playDanger();
+        overlayTitle.textContent = '💀 어둠에 잡혔습니다...';
+        overlayTitle.className = 'text-3xl sm:text-5xl font-black text-red-500 mb-3';
+        overlayDesc.innerHTML = '지하실의 그림자 추격자에게 붙잡혔습니다.<br>위·아래(↑↓)로 거리를 벌리면서 손전등으로 앞을 비추며 공구함만 빠르게 챙기세요!';
+        startBtn.textContent = '다시 도전하기';
+    }
+}
+
+/**
+ * ============================================================================
+ * 4. 충돌 & 상호작용 로직 (2.5D 깊이 및 방 경계)
+ * ============================================================================
+ */
+function checkSolidCollision(nx, ny) {
+    const floorData = world[currentFloor];
+
+    // 좌우 외벽 경계
+    if (nx < 55 || nx > floorData.roomWidth - 55) return true;
+    // 바닥 앞뒤 경계
+    if (ny < FLOOR_TOP + 12 || ny > FLOOR_BOTTOM - 8) return true;
+
+    // 잠긴 방 경계 벽(Barrier) 충돌 검사
+    for (const b of floorData.barriers) {
+        if (!b.unlocked && Math.abs(nx - b.x) < 24) {
+            return true;
+        }
+    }
+
+    // Solid 가구 충돌 검사 (발 위치 Y 깊이 기준)
+    for (const obj of floorData.objects) {
+        if (!obj.solid) continue;
+        const objLeft = obj.x - 14;
+        const objRight = obj.x + obj.w + 14;
+        const objBaseY = obj.y + obj.h; // 가구가 바닥에 닿는 기준 Y
+        if (nx > objLeft && nx < objRight && Math.abs(ny - objBaseY) < obj.depth * 0.45) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function getNearbyInteractable() {
+    const floorData = world[currentFloor];
+
+    // 1. 잠긴 방 경계 문 우선 확인
+    for (const b of floorData.barriers) {
+        if (!b.unlocked && Math.abs(player.x - b.x) < 65) {
+            return { isBarrier: true, data: b };
+        }
+    }
+
+    // 2. 가장 가까운 사물 찾기
+    let closest = null;
+    let minDist = 75;
+    for (const obj of floorData.objects) {
+        const cx = obj.x + obj.w / 2;
+        const cy = obj.y + obj.h;
+        const dist = Math.hypot(player.x - cx, (player.y - cy) * 1.2);
+        if (dist < minDist) {
+            minDist = dist;
+            closest = { isBarrier: false, data: obj };
+        }
+    }
+    return closest;
+}
+
+function interact() {
+    if (gameState === 'DIALOG') {
+        closeDialog();
+        return;
+    }
+    if (gameState !== 'PLAYING') return;
+
+    const target = getNearbyInteractable();
+    if (!target) return;
+
+    // A. 잠긴 방 문 상호작용
+    if (target.isBarrier) {
+        const b = target.data;
+        if (player.inventory.includes(b.requiredItem)) {
+            b.unlocked = true;
+            sound.playUnlock();
+            showDialog(`[${ITEMS[b.requiredItem].name}]을(를) 사용해 굳게 닫혀 있던 문을 열었다! 이제 안쪽으로 들어갈 수 있다.`);
+        } else {
+            sound.playLocked();
+            showDialog(b.msg);
+        }
+        return;
+    }
+
+    // B. 일반 오브젝트 상호작용
+    const obj = target.data;
+
+    if (obj.kind === 'stairs_up' || obj.kind === 'stairs_down') {
+        changeFloor(obj.targetFloor, obj.targetX, obj.targetY);
+        return;
+    }
+
+    if (obj.kind === 'basement_gate') {
+        if (!obj.unlocked) {
+            obj.unlocked = true;
+            sound.playUnlock();
+            showDialog('삐걱거리는 지하실 철문의 빗장을 풀었다! 아래에서 서늘하고 어두운 바람이 불어온다. (다시 조사하면 내려갑니다)');
+        } else {
+            changeFloor('B1', 190, 410);
+        }
+        return;
+    }
+
+    if (obj.kind.endsWith('_item')) {
+        if (!obj.collected) {
+            obj.collected = true;
+            player.inventory.push(obj.itemId);
+            updateInventoryUI();
+            sound.playItem();
+            showDialog(obj.msg);
+            if (obj.itemId === 'flashlight') {
+                player.flashlightOn = true;
+                flashlightState.textContent = '켜짐 (F키)';
+                flashlightState.className = 'font-bold text-yellow-300';
+            }
+        } else {
+            sound.playInteract();
+            showDialog('이미 조사해서 필요한 물건을 챙겼다.');
+        }
+        return;
+    }
+
+    if (obj.kind === 'door_exit') {
+        if (player.inventory.includes('master_key')) {
+            triggerEnd(true);
+        } else {
+            sound.playLocked();
+            showDialog(obj.msg);
+        }
+        return;
+    }
+
+    sound.playInteract();
+    showDialog(obj.msg);
+}
+
+/**
+ * ============================================================================
+ * 5. 업데이트 루프 (플레이어 움직임, 카메라 추적, 지하실 추격자 AI)
+ * ============================================================================
+ */
+function update(dt) {
+    if (gameState !== 'PLAYING') return;
+
+    let dx = 0, dy = 0;
+    if (keys['ArrowLeft'] || keys['KeyA']) { dx -= 1; player.facing = -1; }
+    if (keys['ArrowRight'] || keys['KeyD']) { dx += 1; player.facing = 1; }
+    if (keys['ArrowUp'] || keys['KeyW']) { dy -= 1; }
+    if (keys['ArrowDown'] || keys['KeyS']) { dy += 1; }
+
+    player.isMoving = (dx !== 0 || dy !== 0);
+
+    if (player.isMoving) {
+        const len = Math.hypot(dx, dy);
+        dx /= len;
+        dy /= len;
+
+        const nextX = player.x + dx * player.speedX * dt;
+        const nextY = player.y + dy * player.speedY * dt;
+
+        if (!checkSolidCollision(nextX, player.y)) player.x = nextX;
+        if (!checkSolidCollision(player.x, nextY)) player.y = nextY;
+
+        player.walkPhase += dt * 11;
+        player.stepTimer += dt;
+        if (player.stepTimer > 0.3) {
+            sound.playStep();
+            player.stepTimer = 0;
+        }
+    } else {
+        player.walkPhase = 0;
+    }
+
+    // 부드러운 3인칭 횡스크롤 카메라 추적
+    const floorData = world[currentFloor];
+    const targetCamX = Math.max(0, Math.min(floorData.roomWidth - CANVAS_W, player.x - CANVAS_W * 0.45));
+    cameraX += (targetCamX - cameraX) * Math.min(1, dt * 8);
+
+    // 지하실 추격자 AI
+    if (currentFloor === 'B1' && floorData.enemy && floorData.enemy.active) {
+        const enemy = floorData.enemy;
+        const distX = player.x - enemy.x;
+        const distY = player.y - enemy.y;
+        const dist = Math.hypot(distX, distY * 1.4);
+
+        // 잡히면 게임 오버
+        if (Math.abs(distX) < 28 && Math.abs(distY) < 20) {
+            triggerEnd(false);
+            return;
+        }
+
+        const detectRange = player.flashlightOn ? 460 : 320;
+        if (dist < detectRange) {
+            // 플레이어를 추격
+            const angle = Math.atan2(distY, distX);
+            enemy.x += Math.cos(angle) * (enemy.speed * 1.35) * dt;
+            enemy.y += Math.sin(angle) * (enemy.speed * 0.85) * dt;
+            enemy.patrolDir = distX >= 0 ? 1 : -1;
+        } else {
+            // 순찰
+            enemy.x += enemy.patrolDir * (enemy.speed * 0.7) * dt;
+            if (enemy.x < 420) enemy.patrolDir = 1;
+            if (enemy.x > 1480) enemy.patrolDir = -1;
+        }
+        enemy.y = Math.max(FLOOR_TOP + 15, Math.min(FLOOR_BOTTOM - 10, enemy.y));
+        enemy.walkPhase += dt * 9;
+    }
+}
+
+/**
+ * ============================================================================
+ * 6. 3인칭 사람 캐릭터 & 입체 배경 렌더링
+ * ============================================================================
+ */
+// 실제 사람 비율 캐릭터 그리기 함수 (주인공 & 그림자 괴물 공용 구조)
+function drawHumanCharacter(ctx, x, y, facing, walkPhase, options) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    const swing = Math.sin(walkPhase) * 14;
+    const bob = Math.abs(Math.cos(walkPhase)) * 3;
+
+    // 1. 발밑 바닥 그림자
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 18, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 좌우 반전 적용
+    ctx.scale(facing, 1);
+
+    // 2. 뒤쪽 팔 & 다리
+    ctx.strokeStyle = options.limbBackColor;
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    // 뒤쪽 다리
+    ctx.beginPath();
+    ctx.moveTo(0, -34 - bob);
+    ctx.lineTo(-swing * 0.7, -16 - bob);
+    ctx.lineTo(-swing, -2);
+    ctx.stroke();
+    // 뒤쪽 팔
+    ctx.beginPath();
+    ctx.moveTo(0, -64 - bob);
+    ctx.lineTo(swing * 0.6, -44 - bob);
+    ctx.stroke();
+
+    // 3. 몸통 (자켓/상의)
+    ctx.fillStyle = options.torsoColor;
+    ctx.beginPath();
+    ctx.roundRect(-10, -68 - bob, 20, 36, 6);
+    ctx.fill();
+
+    // 4. 앞쪽 다리 (바지)
+    ctx.strokeStyle = options.legFrontColor;
+    ctx.lineWidth = 6.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -34 - bob);
+    ctx.lineTo(swing * 0.7, -16 - bob);
+    ctx.lineTo(swing, -2);
+    ctx.stroke();
+
+    // 5. 머리 & 얼굴 (옆모습)
+    ctx.fillStyle = options.skinColor;
+    ctx.beginPath();
+    ctx.arc(1, -80 - bob, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 머리카락 / 후드
+    ctx.fillStyle = options.hairColor;
+    ctx.beginPath();
+    ctx.arc(-1, -82 - bob, 11.5, Math.PI * 0.85, Math.PI * 2.15);
+    ctx.lineTo(-10, -74 - bob);
+    ctx.closePath();
+    ctx.fill();
+
+    // 눈
+    ctx.fillStyle = options.eyeColor;
+    ctx.fillRect(6, -82 - bob, 3, 3);
+
+    // 6. 앞쪽 팔 (손전등을 들고 있으면 앞으로 뻗음)
+    ctx.strokeStyle = options.armFrontColor;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(0, -64 - bob);
+    if (options.holdingFlashlight) {
+        ctx.lineTo(14, -54 - bob);
+        ctx.lineTo(24, -54 - bob);
+        ctx.stroke();
+        // 손전등 본체
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(22, -57 - bob, 10, 6);
+    } else {
+        ctx.lineTo(-swing * 0.6, -43 - bob);
+        ctx.stroke();
+    }
+
+    ctx.restore();
+}
+
+// 입체 가구 및 문 렌더링
+function drawWorldObject(ctx, obj) {
+    const x = obj.x;
+    const y = obj.y;
+    const w = obj.w;
+    const h = obj.h;
+
+    ctx.save();
+
+    if (obj.kind === 'door_exit' || obj.kind === 'basement_gate') {
+        // 문틀 & 문짝
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(x - 4, y - 4, w + 8, h + 4);
+        ctx.fillStyle = obj.kind === 'door_exit' ? '#7c2d12' : '#334155';
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 6, y + 8, w - 12, h - 14);
+        // 손잡이
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(x + w - 14, y + h * 0.55, 4, 0, Math.PI * 2);
+        ctx.fill();
+    } else if (obj.kind === 'stairs_up' || obj.kind === 'stairs_down') {
+        // 입체 계단 표현
+        const steps = 7;
+        for (let i = 0; i < steps; i++) {
+            const sy = y + h - (i + 1) * (h / steps);
+            const sx = obj.kind === 'stairs_up' ? x + i * 8 : x + (steps - i) * 8;
+            ctx.fillStyle = i % 2 === 0 ? '#78350f' : '#92400e';
+            ctx.fillRect(sx, sy, w - 40, h / steps + 2);
+            ctx.strokeStyle = '#451a03';
+            ctx.strokeRect(sx, sy, w - 40, h / steps + 2);
+        }
+        // 계단 화살표 표시
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(obj.kind === 'stairs_up' ? '▲ UP' : '▼ DOWN', x + w / 2, y - 8);
+    } else if (obj.kind === 'sofa') {
+        ctx.fillStyle = '#7f1d1d';
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, 8);
+        ctx.fill();
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(x + 10, y + 25, w - 20, h - 25);
+    } else if (obj.kind === 'bed') {
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(x, y + 10, w, h - 10);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(x + 8, y + 15, w - 16, h - 22);
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(x + 40, y + 15, w - 48, h - 22);
+    } else if (obj.kind === 'bookshelf' || obj.kind === 'cabinet') {
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(x, y, w, h);
+        for (let row = 0; row < 3; row++) {
+            ctx.fillStyle = '#271002';
+            ctx.fillRect(x + 6, y + 10 + row * 36, w - 12, 28);
+            if (obj.kind === 'bookshelf') {
+                const colors = ['#dc2626', '#2563eb', '#16a34a', '#d97706'];
+                for (let b = 0; b < 5; b++) {
+                    ctx.fillStyle = colors[(row + b) % colors.length];
+                    ctx.fillRect(x + 10 + b * 14, y + 14 + row * 36, 10, 24);
+                }
+            }
+        }
+    } else if (obj.kind === 'boiler') {
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, 14);
+        ctx.fill();
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(x + 15, y + 20, w - 30, h - 40);
+    } else {
+        // 식탁, 책상, 공구함, 망원경 등
+        ctx.fillStyle = obj.kind.includes('toolbox') ? '#b91c1c' : '#78350f';
+        ctx.beginPath();
+        ctx.roundRect(x, y + 12, w, h - 12, 5);
+        ctx.fill();
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(x - 4, y + 8, w + 8, 10);
+    }
+
+    // 아직 획득하지 않은 아이템이 있는 경우 반짝임 효과
+    if (obj.kind.endsWith('_item') && !obj.collected) {
+        const pulse = 5 + Math.sin(Date.now() / 180) * 2.5;
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
+        ctx.beginPath();
+        ctx.arc(x + w / 2, y + 2, pulse, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    ctx.restore();
+}
+
+function render() {
+    const floorData = world[currentFloor];
+    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+    ctx.save();
+    ctx.translate(-cameraX, 0);
+
+    // 1. 천장 & 뒷벽 배경
+    ctx.fillStyle = '#0f0f12';
+    ctx.fillRect(0, 0, floorData.roomWidth, 70);
+
+    ctx.fillStyle = floorData.wallColor;
+    ctx.fillRect(0, 70, floorData.roomWidth, FLOOR_TOP - 70);
+
+    // 벽 하단 몰딩 (웨인스코팅)
+    ctx.fillStyle = floorData.wainscotColor;
+    ctx.fillRect(0, FLOOR_TOP - 65, floorData.roomWidth, 65);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(0, FLOOR_TOP - 68, floorData.roomWidth, 4);
+
+    // 2. 벽 장식 (창문, 액자, 파이프)
+    for (const d of floorData.decor) {
+        if (d.type === 'window') {
+            ctx.fillStyle = '#090d16';
+            ctx.fillRect(d.x, d.y, d.w, d.h);
+            // 달빛 창살
+            ctx.strokeStyle = '#52525b';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(d.x, d.y, d.w, d.h);
+            ctx.beginPath();
+            ctx.moveTo(d.x + d.w / 2, d.y);
+            ctx.lineTo(d.x + d.w / 2, d.y + d.h);
+            ctx.moveTo(d.x, d.y + d.h / 2);
+            ctx.lineTo(d.x + d.w, d.y + d.h / 2);
+            ctx.stroke();
+        } else if (d.type === 'painting') {
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(d.x - 5, d.y - 5, d.w + 10, d.h + 10);
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(d.x, d.y, d.w, d.h);
+        } else if (d.type === 'pipe') {
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(d.x, d.y, d.w, d.h);
+        }
+    }
+
+    // 3. 바닥 (원근감 있는 마루판 줄무늬)
+    ctx.fillStyle = floorData.floorColor1;
+    ctx.fillRect(0, FLOOR_TOP, floorData.roomWidth, CANVAS_H - FLOOR_TOP);
+
+    ctx.fillStyle = floorData.floorColor2;
+    for (let fy = FLOOR_TOP; fy < CANVAS_H; fy += 24) {
+        ctx.fillRect(0, fy, floorData.roomWidth, 10);
+    }
+
+    // 좌우 외벽 기둥
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, 70, 35, CANVAS_H - 70);
+    ctx.fillRect(floorData.roomWidth - 35, 70, 35, CANVAS_H - 70);
+
+    // 4. 잠긴 방 경계 벽(Barrier) 그리기
+    for (const b of floorData.barriers) {
+        if (!b.unlocked) {
+            ctx.fillStyle = '#1c1917';
+            ctx.fillRect(b.x - 14, 70, 28, CANVAS_H - 70);
+            // 문 및 판자 표현
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(b.x - 10, 330, 20, 165);
+            ctx.fillStyle = '#ef4444';
+            ctx.font = 'bold 12px "Noto Sans KR"';
+            ctx.textAlign = 'center';
+            ctx.fillText('🔒 잠김', b.x, 315);
+        }
+    }
+
+    // 5. Y축 깊이 정렬(Depth Sorting)로 사물 + 캐릭터 + 적 그리기
+    const renderList = [];
+
+    for (const obj of floorData.objects) {
+        renderList.push({
+            sortY: obj.y + obj.h,
+            draw: () => drawWorldObject(ctx, obj)
+        });
+    }
+
+    // 주인공 추가
+    renderList.push({
+        sortY: player.y,
+        draw: () => drawHumanCharacter(ctx, player.x, player.y, player.facing, player.walkPhase, {
+            torsoColor: '#2563eb',
+            legFrontColor: '#1e293b',
+            limbBackColor: '#1d4ed8',
+            armFrontColor: '#3b82f6',
+            skinColor: '#fed7aa',
+            hairColor: '#18181b',
+            eyeColor: '#09090b',
+            holdingFlashlight: player.inventory.includes('flashlight') && player.flashlightOn
+        })
+    });
+
+    // 지하실 그림자 괴물 (사람 형태의 어두운 존재) 추가
+    if (currentFloor === 'B1' && floorData.enemy && floorData.enemy.active) {
+        const e = floorData.enemy;
+        renderList.push({
+            sortY: e.y,
+            draw: () => drawHumanCharacter(ctx, e.x, e.y, e.patrolDir, e.walkPhase, {
+                torsoColor: '#09090b',
+                legFrontColor: '#09090b',
+                limbBackColor: '#000000',
+                armFrontColor: '#18181b',
+                skinColor: '#18181b',
+                hairColor: '#000000',
+                eyeColor: '#ef4444',
+                holdingFlashlight: false
+            })
+        });
+    }
+
+    renderList.sort((a, b) => a.sortY - b.sortY);
+    renderList.forEach(item => item.draw());
+
+    // 6. 근처 상호작용 대상 이름표 표시
+    const near = getNearbyInteractable();
+    if (near && gameState === 'PLAYING') {
+        const label = near.data.label;
+        const lx = near.isBarrier ? near.data.x : near.data.x + near.data.w / 2;
+        const ly = near.isBarrier ? 290 : near.data.y - 16;
+
+        ctx.font = 'bold 13px "Noto Sans KR", sans-serif';
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = 'rgba(24, 24, 27, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(lx - tw / 2 - 10, ly - 14, tw + 20, 24, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#fbbf24';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, lx, ly + 2);
+    }
+
+    ctx.restore();
+
+    // 7. 지하실 칠흑 암흑 & 손전등 원뿔 조명 (화면 좌표 기준)
+    if (floorData.dark) {
+        const darkCanvas = document.createElement('canvas');
+        darkCanvas.width = CANVAS_W;
+        darkCanvas.height = CANVAS_H;
+        const dCtx = darkCanvas.getContext('2d');
+
+        dCtx.fillStyle = 'rgba(2, 2, 4, 0.97)';
+        dCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+        dCtx.globalCompositeOperation = 'destination-out';
+
+        const screenPX = player.x - cameraX;
+        const screenPY = player.y - 45; // 캐릭터 상체/손 높이
+
+        // 기본 발밑 희미한 시야
+        const baseR = player.flashlightOn ? 75 : 40;
+        const baseGrad = dCtx.createRadialGradient(screenPX, screenPY, 8, screenPX, screenPY, baseR);
+        baseGrad.addColorStop(0, 'rgba(0,0,0,1)');
+        baseGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        dCtx.fillStyle = baseGrad;
+        dCtx.beginPath();
+        dCtx.arc(screenPX, screenPY, baseR, 0, Math.PI * 2);
+        dCtx.fill();
+
+        // 손전등이 켜져 있을 때 바라보는 방향(좌/우)으로 긴 빛줄기 투사
+        if (player.flashlightOn) {
+            const beamLen = 360;
+            const dirAngle = player.facing === 1 ? 0 : Math.PI;
+            const spread = Math.PI / 5.5;
+
+            const beamGrad = dCtx.createRadialGradient(screenPX, screenPY, 15, screenPX, screenPY, beamLen);
+            beamGrad.addColorStop(0, 'rgba(0,0,0,1)');
+            beamGrad.addColorStop(0.75, 'rgba(0,0,0,0.85)');
+            beamGrad.addColorStop(1, 'rgba(0,0,0,0)');
+
+            dCtx.fillStyle = beamGrad;
+            dCtx.beginPath();
+            dCtx.moveTo(screenPX, screenPY);
+            dCtx.arc(screenPX, screenPY, beamLen, dirAngle - spread, dirAngle + spread);
+            dCtx.closePath();
+            dCtx.fill();
+        }
+
+        ctx.drawImage(darkCanvas, 0, 0);
+    }
+}
+
+/**
+ * ============================================================================
+ * 7. 게임 루프 & 입력 이벤트
+ * ============================================================================
+ */
+let lastTime = 0;
+function gameLoop(timestamp) {
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
+    lastTime = timestamp;
+
+    update(dt);
+    render();
+    requestAnimationFrame(gameLoop);
+}
+
+window.addEventListener('keydown', (e) => {
+    keys[e.code] = true;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault();
+    }
+    if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'Enter') {
+        if (gameState === 'PLAYING' || gameState === 'DIALOG') interact();
+    }
+    if (e.code === 'KeyF' && gameState === 'PLAYING') {
+        toggleFlashlight();
+    }
+});
+
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+startBtn.addEventListener('click', () => { sound.init(); resetGame(); });
+dialogBox.addEventListener('click', () => { if (gameState === 'DIALOG') closeDialog(); });
+document.getElementById('btn-interact').addEventListener('click', () => { sound.init(); interact(); });
+btnFlashlight.addEventListener('click', () => { sound.init(); toggleFlashlight(); });
+
+document.getElementById('sound-toggle').addEventListener('click', (e) => {
+    sound.enabled = !sound.enabled;
+    e.target.textContent = sound.enabled ? '🔊 효과음 켜짐' : '🔇 효과음 꺼짐';
+});
+
+document.querySelectorAll('[data-key]').forEach(btn => {
+    const code = btn.getAttribute('data-key');
+    const press = (e) => { e.preventDefault(); sound.init(); keys[code] = true; };
+    const release = (e) => { e.preventDefault(); keys[code] = false; };
+    btn.addEventListener('touchstart', press);
+    btn.addEventListener('touchend', release);
+    btn.addEventListener('mousedown', press);
+    btn.addEventListener('mouseup', release);
+    btn.addEventListener('mouseleave', release);
+});
+
+window.onload = () => { requestAnimationFrame(gameLoop); };
+</script>
+</body>
+</html>
